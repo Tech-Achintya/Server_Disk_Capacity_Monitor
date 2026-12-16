@@ -1,4 +1,6 @@
-# Historical disk alerts
+# Server_Disk_Capacity_Monitor
+
+## Historical disk alerts
 
 Run from this folder with Python 3.10 or later. Only the standard library is used.
 
@@ -75,4 +77,68 @@ Run `python -m unittest -v` to check these cases in [test_alerter.py](test_alert
 | Multiple rules fire for one host on the same day | Print each alert independently, with IDs ordered as `2`, `10`, then `a`. | `test_custom_rules` |
 | Malformed JSON | Write an error to stderr, leave stdout empty and exit with code 2. | `test_custom_rules` |
 
-# Server_Disk_Capacity_Monitor
+## Project prompt
+
+1. **Working directory**
+   Use `E:\Projects\CLI Based disk alerter`.
+
+2. **Objective**
+   Build a small command-line tool that reads historical daily disk and inode
+   snapshots across production servers, evaluates configurable capacity rules,
+   and reports which alerts fired on each day.
+
+3. **Mock snapshots**
+   Create `usage.csv` with one row per host per day. Dates may be out of order.
+
+   ```csv
+   date,host,used_gb,total_gb,inode_pct
+   2026-09-01,db-prod-01,740,1000,62.0
+   2026-09-01,app-node-02,310,500,78.5
+   2026-09-02,db-prod-01,790,1000,64.0
+   2026-09-03,db-prod-01,865,1000,66.5
+   ```
+
+4. **Rule configuration**
+   Create `rules.json` as a JSON array that can contain any number of rules.
+
+   ```json
+   [
+     {"id": "1", "host": "db-prod-01", "type": "utilization_pct", "threshold_pct": 85, "hysteresis_pct": 3},
+     {"id": "2", "host": "app-node-02", "type": "daily_growth_gb", "min_delta_gb": 40, "streak_days": 2},
+     {"id": "3", "host": "db-prod-01", "type": "days_to_full", "lookback_days": 4, "max_days_left": 5},
+     {"id": "4", "host": "app-node-02", "type": "inode_divergence", "min_gap_pct": 25}
+   ]
+   ```
+
+5. **Alert conditions**
+   - **Utilization** fires when `(used_gb / total_gb) * 100 >= threshold_pct`.
+     It can fire again only after utilization drops strictly below
+     `threshold_pct - hysteresis_pct`.
+   - **Daily growth** fires when the daily increase in `used_gb` reaches or
+     exceeds `min_delta_gb` for `streak_days` consecutive days. Fire once
+     when the streak first reaches that length.
+   - **Days to full** uses average daily GB growth over the last
+     `lookback_days` transitions. Fire on the first day growth is positive
+     and `remaining_gb / avg_daily_growth <= max_days_left`.
+   - **Inode divergence** fires when `inode_pct - disk_util_pct >= min_gap_pct`
+     and the gap was below the threshold on the previous day.
+
+6. **Expected output**
+   Print one line per alert, ordered by date and then rule ID. Skip days
+   with no alerts. The example below uses additional mock snapshots beyond
+   the four rows shown above.
+
+   ```text
+   2026-09-03  1  db-prod-01   utilization_pct >= 85%
+   2026-09-05  2  app-node-02  daily_growth_gb >= 40GB (2d)
+   2026-09-06  3  db-prod-01   days_to_full <= 5d (4d)
+   2026-09-08  4  app-node-02  inode_divergence >= 25%
+   ```
+
+7. **Scope**
+   Evaluate historical data supplied by the company. A frontend, REST API,
+   database, live monitoring system and notification service are out of scope.
+
+8. **Development and testing**
+   Divide the project into phases. Complete and test each phase, including
+   edge cases, before moving to the next.
